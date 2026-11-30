@@ -1522,6 +1522,10 @@ static void watch_hooks(int64_t now, int need_mouse, int switched)
     in.now = now;
     in.silence = engine_ms_to_ticks(8000, freq);
     in.silence_at = g.silence_at;
+    in.retry = engine_ms_to_ticks(1000, freq);
+    in.verdict = engine_silence_verdict(
+        atomic_load_explicit(&g.raw.keys_ok, memory_order_acquire), in.key_stamp,
+        (int64_t)atomic_load_explicit(&g.raw.key_at, memory_order_acquire), freq);
     engine_hook_set_need_mouse(&g.hooks, need_mouse);
     engine_hook_watch(&in, &watch);
     if (watch.silent)

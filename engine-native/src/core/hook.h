@@ -153,6 +153,13 @@ struct engine_hook_watch_in {
     int64_t silence;
     /* When the last silence raise was asked for. 0 is never. */
     int64_t silence_at;
+    /* engine_silence_verdict for this tick. IDLE means Raw Input saw no key
+       the hook missed, so a quiet hook is kept. DROPPED raises without
+       waiting for silence, at most once per retry. UNKNOWN (Raw Input off)
+       keeps the 8 s rule. */
+    int verdict;
+    /* 1000 ms in stamp units. 0 uses silence. */
+    int64_t retry;
 };
 
 struct engine_hook_watch_out {
