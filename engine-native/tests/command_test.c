@@ -2153,7 +2153,7 @@ static char *read_fixture(const char *path, size_t *n)
 
 /* fixtures/create-paths.json is written by the UI (npm run check --
    --write-fixture): one macro per way to make a Run Once, and Play > Repeat
-   x3. The AHK --self-test plays the same file with the same expectations. */
+   x3. The AHK --self-test played the same file until #54. */
 static void check_create_paths(void)
 {
     static const int64_t hold[] = { 10, 610 };
@@ -2200,7 +2200,7 @@ static void check_create_paths(void)
    finishes after the release. A While Held, Swap After or One Press block
    saved as whileHeld went silent there until the up (#95). The press is
    kept and starts as held-press when that pass ends, so it plays like the
-   same macro saved as once. The AHK --self-test plays the same file. */
+   same macro saved as once. The AHK --self-test played it until #54. */
 static void check_hold_repress(void)
 {
     static const int64_t hold[] = { 10, 610 };
@@ -2429,7 +2429,7 @@ static struct radial_run radial_play(const char *doc, size_t n, const struct rad
 /* fixtures/radial.json is written by the UI (npm run check -- --write-fixture).
    rk is a keys menu on t, rf a flick menu on y with click to pick. Slots:
    1 Strat A (space, e), 2 Strat B (x), 3 Held C (While Held, space, e),
-   4 empty. Key one is a macro on 1. The AHK --self-test plays the same file. */
+   4 empty. Key one is a macro on 1. The AHK --self-test played it until #54. */
 #define T 0x54
 #define Y 0x59
 #define Q 0x51

@@ -150,8 +150,8 @@ public static class ReportBoard
         return id - 257;
     }
 
-    /* The name AHK sends to the board for a native key id, then HidMap, so
-       both engines press the same HID usage. Ids are engine_key_id in
+    /* The key name for a native key id, then HidMap, so
+       the board presses the same HID usage the editor names. Ids are engine_key_id in
        engine-native/src/core/runner.c. An id with no name is 0. */
     static int HidUsage(ushort id)
     {

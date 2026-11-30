@@ -1,5 +1,7 @@
 # AHK engine analysis
 
+> **History (#54):** AutoHotkey was removed on 2026-12-01. The native engine is the only engine. This file describes the AHK engine or the port from it, and is kept as the record of why native behaves as it does. `engine/` no longer exists.
+
 Reading of `engine/MacroEngine.ahk` (4532 lines) and `engine/JSON.ahk`, for the native port (#38). Line numbers match this file. This is not a timing measurement. Sentences marked **Guess** are not measured.
 
 `docs/engine/plan.md` wins where it already decided the port will differ. Those spots are called out. Nothing here picks C or C++, and nothing here describes an `engine-native/` tree.

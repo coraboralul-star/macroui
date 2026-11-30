@@ -286,12 +286,12 @@ engine-native/
   bench/trace.c           same profile and script, fake clock, no SendInput
   bench/profiles/         one profile per block, combos, and a shaped profile
   bench/cases/            the input script for each profile
-  bench/expected/         native output. Windows CI diffs AHK against it
+  bench/expected/         native output. CI checks the native player against it
   bench/order.txt         case order
-  bench/approved.txt      stems that may differ. No stems means AHK must match
+  bench/approved.txt      stems that may differ, from the AHK diff before #54
 ```
 
-`engine/` stays the AHK engine until #54.
+AutoHotkey and `engine/` were removed in #54. Native is the only engine.
 
 `src/core` is the interpreter, the lookup, and the compiler. It includes no `windows.h`. The clock math, the hook decision, the output plans, the runner, and the profile compiler are there. `src/win` is the timer, the hooks, `SendInput`, the pipe, the mutex, and the foreground query. `src/ipc` holds the report image. The other frames stay in `docs/engine/ipc-protocol.md` until a later issue encodes them. The pipe call itself stays in `src/win`. `tests/clock_test.c` is the #43 clock check. `tests/hook_test.c` is the #44 hook check. `tests/output_test.c` is the #45 report check. `tests/runner_test.c` is the fake-clock harness and the first #46 steps. `tests/profile_test.c` is the #47 profile check. `bench/` is the trace corpus. `engine-trace` plays it on the fake clock and does not call `SendInput`. Linux CI checks that output against `bench/expected`. Windows CI runs AHK `--trace` and diffs it. The diffs are empty. The language benches stay in `tools/bench/lang/`.
 
@@ -313,8 +313,8 @@ Linux prints `macroui-engine 0` and exits 0. Windows does that for `--self-test`
 | #47 | Profile load is `src/core/json.c` and `src/core/profile.c`. The IPC thread reads `--profile`. Playback adopts the image and picks the live config. `reload` is #70. |
 | #48 | Process lifecycle is the Windows entry in `src/win/win_entry.c`. Single instance is `Local\MacroUI.Engine`. Exit releases keys, then unhooks, then closes the timer, the pipe, and the mutex. The shell adopts the native pid. |
 | #49 | Fake-clock harness is `tests/runner_test.c`. Windows CI runs the AHK `--self-test`. The trace corpus is `bench/`. Diffs against AHK are empty. |
-| #50 | Shell switch. `shell/EngineLink.cs` speaks JSON to AutoHotkey and frames to the native engine. One engine at a time. Two native start failures fall back to AutoHotkey. |
+| #50 | Shell switch. `shell/EngineLink.cs` spoke JSON to AutoHotkey and frames to the native engine. Since #54 it only speaks frames. An old AutoHotkey engine found on the pipe is asked to quit. |
 | #70 | Native applies `start`, `stop`, `reload`, `profile`, and `output`. `start` arms. Triggers start runners. State carries running rows, held names, and windows. `swapClicks` swaps software buttons. The once-lock pass list is consulted, and `pauseWatch` `"once"` does not fill it. |
-| #54 | Native becomes the default, then AHK leaves. |
+| #54 | Native became the default, then AHK left. Two failed native starts show an error, and the shell keeps retrying: at once, 2 s, 5 s, then every 15 s. |
 
 Block ideas stay out. `priority` and `variables` stay stored and ignored.

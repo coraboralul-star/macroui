@@ -48,20 +48,15 @@ public partial class MainWindow : Window
     DispatcherTimer? _portDebounce;
     DispatcherTimer? _quitTimer;
     EventHandler? _quitTick;
-    readonly Queue<string> _hidPending = new();
     readonly Queue<byte[]> _reportPending = new();
     int _inputGen;
     string _closeMode = "tray";
-    // The engine that runs. Native is the default (#54 step 1).
-    string _engineChoice = "native";
-    // The engine shell.json names, or null until the user picks one. Only this
-    // is written, so the default and a fallback for one session never stick.
-    string? _savedEngine;
-    // Native failed twice with no AutoHotkey to fall back to. Cleared when the
-    // user picks an engine.
-    volatile bool _nativeGaveUp;
+    // Native is the only engine (#54). "ahk" is only an old AutoHotkey engine
+    // left running from before, which the shell closes.
     string _wire = "";
+    // Failed starts in a row. The shell keeps retrying, slower each time.
     int _nativeStrikes;
+    int _retryPending;
     int _expectExit;
     int _suppressLaunch;
     bool _allowClose;
@@ -149,24 +144,10 @@ public partial class MainWindow : Window
             var close = node?["close"]?.ToString();
             if (close == "tray" || close == "quit")
                 _closeMode = close;
-            var engine = node?["engine"]?.ToString();
-            if (engine == "ahk" || engine == "native")
-            {
-                _engineChoice = engine;
-                _savedEngine = engine;
-            }
         }
         catch (Exception ex)
         {
             Log("shell settings " + ex.Message);
-        }
-        finally
-        {
-            if (_savedEngine == null && NativeExe() == null && AhkInstalled())
-            {
-                _engineChoice = "ahk";
-                Log("the native engine exe was not found, starting AutoHotkey without saving it");
-            }
         }
     }
 
@@ -175,8 +156,7 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_shellPath)!);
-            var engine = _savedEngine != null ? ",\"engine\":\"" + _savedEngine + "\"" : "";
-            File.WriteAllText(_shellPath, "{\"close\":\"" + _closeMode + "\"" + engine + "}", new UTF8Encoding(false));
+            File.WriteAllText(_shellPath, "{\"close\":\"" + _closeMode + "\"}", new UTF8Encoding(false));
         }
         catch (Exception ex)
         {
@@ -457,9 +437,6 @@ public partial class MainWindow : Window
                 _closeMode = close;
                 SaveShellSettings();
             }
-            var engine = node?["engine"]?.ToString();
-            if (engine == "ahk" || engine == "native")
-                RequestEngine(engine);
             return;
         }
         if (type == "hello")
@@ -501,14 +478,9 @@ public partial class MainWindow : Window
                 SendToPage(ErrorJson("shell", "profile-write", "could not save the profile to disk"));
                 return;
             }
-            // AutoHotkey re-reads the file. The document itself is not piped
-            // there: parsing it on the hook thread makes Windows drop the hook.
             // Native parses on the IPC thread, then playback adopts that image
             // on the next tick. A reload would race the file replace.
-            if (_wire == "native")
-                _ = WriteNativeSavedProfile(json);
-            else
-                _ = WriteCommand("reload");
+            _ = WriteNativeSavedProfile(json);
             return;
         }
         if (type == "command")
@@ -516,12 +488,12 @@ public partial class MainWindow : Window
             var action = node?["action"]?.ToString() ?? "";
             if (action == "reload")
             {
-                _ = WriteCommand(action, e.WebMessageAsJson);
+                _ = WriteCommand(action);
                 SendReady();
                 SendPorts(true);
                 return;
             }
-            _ = WriteCommand(action, e.WebMessageAsJson);
+            _ = WriteCommand(action);
         }
     }
 
@@ -551,31 +523,22 @@ public partial class MainWindow : Window
                 }
                 _pipe = pipe;
                 _wire = peer == EnginePeer.Native ? "native" : "ahk";
-                if (_wire == "native")
-                    _nativeStrikes = 0;
                 misses = 0;
-                SendToPage(LinkJson());
-                // An engine left running from before, such as a resident AHK
-                // after the default became native. The quit goes over this
-                // pipe, so it releases keys before the chosen engine starts.
-                var switching = _wire != _engineChoice && !_nativeGaveUp
-                    && Volatile.Read(ref _suppressLaunch) == 0 && Volatile.Read(ref _expectExit) == 0;
-                if (switching)
+                if (_wire == "native")
                 {
-                    Log("engine on the pipe is " + _wire + ", switching to " + _engineChoice);
-                    _ = Task.Run(RestartEngine);
-                }
-                AcceptMessage(buf.AsSpan(0, first));
-                if (switching)
-                {
-                    /* that engine is quitting; the next one gets the profile */
-                }
-                else if (peer == EnginePeer.Native)
+                    if (Interlocked.Exchange(ref _nativeStrikes, 0) >= 2)
+                        ClearEngineError();
+                    SendToPage(LinkJson());
+                    AcceptMessage(buf.AsSpan(0, first));
                     await SendNativeProfile().ConfigureAwait(false);
-                else
+                }
+                else if (Volatile.Read(ref _suppressLaunch) == 0 && Volatile.Read(ref _expectExit) == 0)
                 {
-                    await SendProfileEnvelope().ConfigureAwait(false);
-                    await WritePipe(OutputJson(_outputMode)).ConfigureAwait(false);
+                    // An AutoHotkey engine left running from before #54. The
+                    // quit goes over this pipe, so it releases keys before
+                    // native starts.
+                    Log("an old AutoHotkey engine is on the pipe, closing it");
+                    _ = Task.Run(RestartEngine);
                 }
                 while (!ct.IsCancellationRequested)
                 {
@@ -598,7 +561,7 @@ public partial class MainWindow : Window
                 {
                     /* a switch owns the next launch */
                 }
-                else if (_engineChoice == "native" && ex.Message.StartsWith("engine hello", StringComparison.Ordinal))
+                else if (ex.Message.StartsWith("engine hello", StringComparison.Ordinal))
                     NoteNativeFailure(ex.Message);
                 else
                 {
@@ -648,28 +611,7 @@ public partial class MainWindow : Window
     {
         var received = System.Diagnostics.Stopwatch.GetTimestamp();
         if (_wire != "native")
-        {
-            var text = Encoding.UTF8.GetString(message);
-            var kind = MessageType(text);
-            if (kind == "radial")
-            {
-                var view = RadialView.FromJson(text);
-                if (view != null)
-                    _radial.Post(view, received);
-                return;
-            }
-            if (kind == "state")
-                _lastState = text;
-            if (kind == "hello" || kind == "state")
-                NoteEngine();
-            if (kind == "hid")
-            {
-                WriteHid(text);
-                return;
-            }
-            SendToPage(text);
             return;
-        }
         if (!EngineLink.TryTranslate(message, out var inbound))
             throw new IOException("bad engine frame");
         if (inbound.Live)
@@ -702,17 +644,10 @@ public partial class MainWindow : Window
         }
     }
 
-    async Task WriteCommand(string action, string? ahkJson = null)
+    async Task WriteCommand(string action)
     {
         if (_wire == "native")
             await WritePipeBytes(EngineLink.Command(action)).ConfigureAwait(false);
-        else
-            await WritePipe(ahkJson ?? "{\"v\":1,\"type\":\"command\",\"action\":\"" + action + "\"}").ConfigureAwait(false);
-    }
-
-    async Task WritePipe(string json)
-    {
-        await WritePipeBytes(Encoding.UTF8.GetBytes(json)).ConfigureAwait(false);
     }
 
     async Task WritePipeBytes(byte[] bytes)
@@ -737,21 +672,6 @@ public partial class MainWindow : Window
         }
     }
 
-    void RequestEngine(string want)
-    {
-        if (want != "ahk" && want != "native")
-            return;
-        if (want == _engineChoice && !_nativeGaveUp)
-            return;
-        _engineChoice = want;
-        _savedEngine = want;
-        _nativeStrikes = 0;
-        _nativeGaveUp = false;
-        SaveShellSettings();
-        SendToPage(LinkJson());
-        _ = Task.Run(RestartEngine);
-    }
-
     void RestartEngine()
     {
         Interlocked.Exchange(ref _suppressLaunch, 1);
@@ -762,7 +682,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Log("engine switch " + ex.Message);
+            Log("engine restart " + ex.Message);
         }
         finally
         {
@@ -778,6 +698,10 @@ public partial class MainWindow : Window
         Interlocked.Exchange(ref _expectExit, 1);
         try
         {
+            // An old AutoHotkey engine is only ever found by its script, so
+            // another AutoHotkey script the player runs is never touched.
+            if (_wire == "ahk" && _engine == null)
+                _engine = FindNamed("AutoHotkey64", "MacroEngine.ahk");
             WritePipeSync(QuitBytes());
             var proc = _engine;
             if (proc != null)
@@ -838,45 +762,39 @@ public partial class MainWindow : Window
         }
     }
 
+    // Two failed starts in a row show an error. The shell keeps trying:
+    // at once, then 2 s, 5 s, and every 15 s after that. A native hello clears it.
     void NoteNativeFailure(string why)
     {
-        _nativeStrikes++;
-        Log(why + " (" + _nativeStrikes + ")");
-        if (_nativeStrikes >= 2 && !AhkInstalled())
+        var strikes = Interlocked.Increment(ref _nativeStrikes);
+        Log(why + " (" + strikes + ")");
+        if (strikes == 2)
         {
-            // Nothing to fall back to. Stop retrying until the user picks an
-            // engine or restarts.
-            _nativeStrikes = 0;
-            _nativeGaveUp = true;
-            PostError(ErrorJson("shell", "engine-failed", "The native engine failed twice. AutoHotkey is not installed, so nothing is running."));
-            SendToPage(LinkJson());
+            PostError(ErrorJson("shell", "engine-failed", "The macro engine did not start. H&le keeps trying."));
+        }
+        SendToPage(LinkJson());
+        var delay = strikes switch { 1 => 0, 2 => 2000, 3 => 5000, _ => 15000 };
+        if (delay == 0)
+        {
+            LaunchEngine();
             return;
         }
-        if (_nativeStrikes >= 2)
+        if (Interlocked.Exchange(ref _retryPending, 1) != 0)
+            return;
+        _ = Task.Run(async () =>
         {
-            // For this session only. The next start tries native again.
-            _engineChoice = "ahk";
-            _nativeStrikes = 0;
-            PostError(ErrorJson("shell", "engine-fallback", "The native engine failed twice. AutoHotkey is running until H&le is restarted."));
-            SendToPage(LinkJson());
-            Interlocked.Exchange(ref _suppressLaunch, 1);
-            try
-            {
-                QuitEngine();
-                LaunchEngine();
-            }
-            catch (Exception ex)
-            {
-                Log("engine fallback " + ex.Message);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _suppressLaunch, 0);
-            }
-        }
-        else
-            LaunchEngine();
-        SendToPage(LinkJson());
+            try { await Task.Delay(delay, _cts.Token).ConfigureAwait(false); }
+            catch { return; }
+            finally { Interlocked.Exchange(ref _retryPending, 0); }
+            TryLaunchEngine();
+        });
+    }
+
+    void ClearEngineError()
+    {
+        if (_pendingError.Contains("\"engine-failed\"", StringComparison.Ordinal))
+            _pendingError = "";
+        Log("engine started after failed starts");
     }
 
     void TryLaunchEngine()
@@ -888,15 +806,12 @@ public partial class MainWindow : Window
 
     void LaunchEngine()
     {
-        // One engine. A second process would share the mutex and exit, or
-        // AutoHotkey's #SingleInstance Force would kill the resident one.
+        // One engine. A second process would share the mutex and exit.
         if (_engine is { HasExited: false })
-            return;
-        if (_nativeGaveUp && _engineChoice == "native")
             return;
         if (_engine != null)
         {
-            var unexpected = Volatile.Read(ref _expectExit) == 0 && _engineChoice == "native";
+            var unexpected = Volatile.Read(ref _expectExit) == 0;
             ForgetEngine();
             if (unexpected)
             {
@@ -906,15 +821,15 @@ public partial class MainWindow : Window
         }
         if (EngineMutexHeld())
         {
-            _engine = FindEngineProcess(_engineChoice);
+            // The native engine from before, or an old AutoHotkey engine.
+            // The pipe tells them apart and closes the AutoHotkey one.
+            _engine = FindNamed("macroui-engine", "macroui-engine")
+                ?? FindNamed("AutoHotkey64", "MacroEngine.ahk");
             if (_engine == null)
                 Log("engine mutex is held by a different process");
             return;
         }
-        if (_engineChoice == "native")
-            StartNative();
-        else
-            StartAhk();
+        StartNative();
     }
 
     void StartNative()
@@ -958,40 +873,6 @@ public partial class MainWindow : Window
             Log("native engine start " + ex.Message);
             ForgetEngine();
             NoteNativeFailure("native engine did not start");
-        }
-    }
-
-    static string AhkPath() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AutoHotkey", "v2", "AutoHotkey64.exe");
-
-    bool AhkInstalled() =>
-        File.Exists(AhkPath()) && File.Exists(Path.Combine(_repo, "engine", "MacroEngine.ahk"));
-
-    void StartAhk()
-    {
-        var ahk = AhkPath();
-        var script = Path.Combine(_repo, "engine", "MacroEngine.ahk");
-        if (!File.Exists(ahk) || !File.Exists(script))
-        {
-            Log("AutoHotkey engine was not found");
-            // The launcher installs AutoHotkey on the next start once it is the saved engine.
-            if (!File.Exists(ahk))
-                PostError(ErrorJson("shell", "ahk-missing", "AutoHotkey is not installed. Close and reopen H&le to install it, or pick native."));
-            if (_hosted)
-                PublishBootFailure("The macro system did not start.");
-            return;
-        }
-        try
-        {
-            var start = HiddenStart(ahk);
-            start.ArgumentList.Add(script);
-            _engine = Process.Start(start);
-        }
-        catch (Exception ex)
-        {
-            Log("AutoHotkey start " + ex.Message);
-            if (_hosted)
-                PublishBootFailure("The macro system did not start.");
         }
     }
 
@@ -1058,13 +939,6 @@ public partial class MainWindow : Window
         {
             return true;
         }
-    }
-
-    static Process? FindEngineProcess(string choice)
-    {
-        if (choice == "native")
-            return FindNamed("macroui-engine", "macroui-engine");
-        return FindNamed("AutoHotkey64", "MacroEngine.ahk");
     }
 
     static Process? FindNamed(string processName, string marker)
@@ -1158,8 +1032,8 @@ public partial class MainWindow : Window
             type = "link",
             shell = true,
             pipe = connected,
-            engine = connected ? _wire : "",
-            choice = _engineChoice,
+            engine = connected && _wire == "native" ? "native" : "",
+            failing = Volatile.Read(ref _nativeStrikes) >= 2,
         });
     }
 
@@ -1214,24 +1088,6 @@ public partial class MainWindow : Window
             json = ErrorJson("shell", "profile-read", "could not read the profile on disk");
         }
         SendToPage(json);
-    }
-
-    async Task SendProfileEnvelope()
-    {
-        string json;
-        try
-        {
-            var profile = JsonNode.Parse(File.ReadAllText(_profilePath)) ?? new JsonObject();
-            RememberSwap(profile);
-            json = new JsonObject { ["v"] = 1, ["type"] = "profile", ["profile"] = profile }.ToJsonString();
-        }
-        catch (Exception ex)
-        {
-            Log("profile read " + ex.Message);
-            SendToPage(ErrorJson("shell", "profile-read", "could not read the profile on disk"));
-            return;
-        }
-        await WritePipe(json);
     }
 
     async Task SendNativeProfile()
@@ -1350,8 +1206,6 @@ public partial class MainWindow : Window
         SendToPage(page);
         if (_wire == "native")
             await WritePipeBytes(EngineLink.Output(mode));
-        else
-            await WritePipe(OutputJson(mode));
     }
 
     string OpenAndAsk(string port, string mode)
@@ -1400,58 +1254,15 @@ public partial class MainWindow : Window
         try { serial.Dispose(); } catch { /* already gone */ }
     }
 
-    static string OutputJson(string mode) =>
-        JsonSerializer.Serialize(new { v = 1, type = "output", mode });
-
     static string ChipLabel(string mode) => mode == "rp2040" ? "RP2040" : "RP2350";
-
-    void WriteHid(string json)
-    {
-        JsonNode? node;
-        try { node = JsonNode.Parse(json); }
-        catch { return; }
-        var down = ReadNames(node?["down"]);
-        var up = ReadNames(node?["up"]);
-        var dx = AsInt(node?["x"]);
-        var dy = AsInt(node?["y"]);
-        var wheel = AsInt(node?["wheel"]);
-        var abs = AsBool(node?["abs"]);
-        var ax = AsInt(node?["ax"]);
-        var ay = AsInt(node?["ay"]);
-        // A dropped up leaves that key held on the board. Wait out the lock for
-        // ups. A down that loses the race is queued and sent ahead of the next
-        // report, so the board still sees down before up.
-        var keyed = down.Count > 0 || up.Count > 0;
-        if (!_boardLock.Wait(up.Count > 0 ? 1500 : 40))
-        {
-            if (keyed || wheel != 0)
-            {
-                _hidPending.Enqueue(json);
-                while (_hidPending.Count > 16)
-                    _hidPending.Dequeue();
-            }
-            return;
-        }
-        try
-        {
-            FlushBoardPending();
-            WriteHidLocked(down, up, dx, dy, wheel, abs, ax, ay);
-        }
-        finally
-        {
-            _boardLock.Release();
-        }
-    }
 
     void FlushBoardPending()
     {
-        while (_hidPending.Count > 0)
-            WriteHidLocked(_hidPending.Dequeue());
         while (_reportPending.Count > 0)
             WriteReportLocked(_reportPending.Dequeue());
     }
 
-    /* The report payload. AHK still arrives as hid JSON. This is the native image.
+    /* The report payload: the native image.
        An up waits 1500 ms. A down that misses the wait is queued, cap 16. */
     internal void WriteReport(ReadOnlySpan<byte> image)
     {
@@ -1499,73 +1310,6 @@ public partial class MainWindow : Window
                 else if (op.Line != null)
                     BoardLine(serial, op.Line);
             }
-            _mouseBits = bits;
-        }
-        catch
-        {
-            CloseBoard();
-        }
-    }
-
-    void WriteHidLocked(string json)
-    {
-        JsonNode? node;
-        try { node = JsonNode.Parse(json); }
-        catch { return; }
-        WriteHidLocked(ReadNames(node?["down"]), ReadNames(node?["up"]), AsInt(node?["x"]), AsInt(node?["y"]), AsInt(node?["wheel"]), AsBool(node?["abs"]), AsInt(node?["ax"]), AsInt(node?["ay"]));
-    }
-
-    void WriteHidLocked(List<string> down, List<string> up, int dx, int dy, int wheel, bool abs, int ax, int ay)
-    {
-        try
-        {
-            if (_board is not { IsOpen: true })
-                return;
-            var serial = _board;
-            serial.ReadTimeout = 80;
-            var bits = _mouseBits;
-            var mouseTouch = false;
-            foreach (var raw in down)
-            {
-                var name = HidMap.SwapClick(raw, _swapClicks);
-                if (HidMap.MouseBit(name, out var bit))
-                {
-                    bits |= 1 << bit;
-                    mouseTouch = true;
-                }
-                else if (HidMap.KeyUsage(name, out var usage))
-                    BoardLine(serial, $"K {usage} 1");
-            }
-            if (abs)
-            {
-                SteerMouse(serial, bits, ax, ay);
-                mouseTouch = false;
-                dx = 0;
-                dy = 0;
-            }
-            else if (mouseTouch || dx != 0 || dy != 0 || wheel != 0)
-            {
-                BoardLine(serial, $"M {bits} {dx} {dy} {wheel}");
-                dx = 0;
-                dy = 0;
-                wheel = 0;
-                mouseTouch = false;
-            }
-            foreach (var raw in up)
-            {
-                var name = HidMap.SwapClick(raw, _swapClicks);
-                if (HidMap.MouseBit(name, out var bit))
-                {
-                    bits &= ~(1 << bit);
-                    mouseTouch = true;
-                }
-                else if (HidMap.KeyUsage(name, out var usage))
-                    BoardLine(serial, $"K {usage} 0");
-            }
-            if (wheel != 0)
-                BoardLine(serial, $"M {bits} 0 0 {wheel}");
-            if (mouseTouch)
-                BoardLine(serial, $"M {bits} 0 0 0");
             _mouseBits = bits;
         }
         catch
@@ -1669,39 +1413,8 @@ public partial class MainWindow : Window
         return 0;
     }
 
-    static bool AsBool(JsonNode? node)
-    {
-        if (node is not JsonValue v)
-            return false;
-        if (v.TryGetValue(out bool b))
-            return b;
-        if (v.TryGetValue(out int n))
-            return n != 0;
-        return false;
-    }
-
-    static List<string> ReadNames(JsonNode? node)
-    {
-        var names = new List<string>();
-        if (node is not JsonArray list)
-            return names;
-        foreach (var item in list)
-        {
-            if (item is not JsonValue v || !v.TryGetValue(out string? name) || string.IsNullOrEmpty(name))
-                continue;
-            names.Add(name);
-        }
-        return names;
-    }
-
     static string ErrorJson(string where, string code, string detail) =>
         JsonSerializer.Serialize(new { v = 1, type = "error", where, code, detail });
-
-    static string MessageType(string json)
-    {
-        try { return JsonNode.Parse(json)?["type"]?.ToString() ?? ""; }
-        catch { return ""; }
-    }
 
     void NoteEngine()
     {
@@ -1778,8 +1491,7 @@ public partial class MainWindow : Window
         while (dir != null)
         {
             // Same rule as the launcher's InstallLayout.IsRoot.
-            if (File.Exists(Path.Combine(dir.FullName, "engine", "MacroEngine.ahk"))
-                || File.Exists(Path.Combine(dir.FullName, "setup", "EnsureRuntime.ps1")))
+            if (File.Exists(Path.Combine(dir.FullName, "setup", "EnsureRuntime.ps1")))
                 return dir.FullName;
             dir = dir.Parent;
         }

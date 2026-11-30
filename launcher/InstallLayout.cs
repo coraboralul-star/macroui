@@ -75,6 +75,7 @@ static class InstallLayout
 
             status("PREPARING THE APP");
             Extract(temp, root, cancel);
+            RemoveAhkEngine(root);
             if (!Ready(root))
                 throw new InvalidOperationException("The app did not unpack.");
             File.WriteAllText(stamp, hash);
@@ -86,14 +87,22 @@ static class InstallLayout
         }
     }
 
-    // Everything the payload ships. Both engines are in it until #54.
+    // An install from before #54 still has the AutoHotkey engine. Nothing
+    // starts it now, so it goes. AutoHotkey itself is never uninstalled.
+    static void RemoveAhkEngine(string root)
+    {
+        foreach (var name in new[] { "MacroEngine.ahk", "JSON.ahk", "TracePlay.ahk" })
+        {
+            try { File.Delete(Path.Combine(root, "engine", name)); }
+            catch { /* in use or gone; harmless */ }
+        }
+    }
+
+    // Everything the payload ships.
     static bool Ready(string root) =>
         File.Exists(Path.Combine(root, "shell", "bin", "Debug", "net10.0-windows", "MacroShell.exe"))
         && File.Exists(Path.Combine(root, "shell", "bin", "Debug", "net10.0-windows", "macroui-engine.exe"))
         && File.Exists(Path.Combine(root, "ui", "dist", "index.html"))
-        && File.Exists(Path.Combine(root, "engine", "MacroEngine.ahk"))
-        && File.Exists(Path.Combine(root, "engine", "JSON.ahk"))
-        && File.Exists(Path.Combine(root, "engine", "TracePlay.ahk"))
         && File.Exists(Path.Combine(root, "setup", "EnsureRuntime.ps1"));
 
     static void Extract(string zipPath, string root, CancellationToken cancel)
@@ -147,11 +156,9 @@ static class InstallLayout
         return null;
     }
 
-    // An app folder, whichever engine it has. setup\EnsureRuntime.ps1 is in the
-    // repo and the payload, and stays when the AHK files go in #54.
+    // An app folder. setup\EnsureRuntime.ps1 is in the repo and the payload.
     public static bool IsRoot(string dir) =>
-        File.Exists(Path.Combine(dir, "engine", "MacroEngine.ahk"))
-        || File.Exists(Path.Combine(dir, "setup", "EnsureRuntime.ps1"));
+        File.Exists(Path.Combine(dir, "setup", "EnsureRuntime.ps1"));
 
     static bool IsDevRepo(string root) =>
         File.Exists(Path.Combine(root, "shell", "MacroShell.csproj"))

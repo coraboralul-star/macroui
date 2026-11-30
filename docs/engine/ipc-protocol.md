@@ -12,7 +12,7 @@ The native engine is the server. One instance. One client. Message mode. Duplex.
 
 One `WriteFile` is one pipe message. A native message is one frame. It has no trailing newline. The pipe message size is the frame size. The largest frame is 1048576 bytes, header included. A larger read drops the client.
 
-A frame whose first byte is `{` (`0x7B`) is an AHK JSON message, not a native frame. The native engine answers that with `ack` `bad frame` and does not apply the payload. An old shell paired with the native engine is not a supported pair. The dual-engine shell is #50, and it classifies the first message before it writes.
+A frame whose first byte is `{` (`0x7B`) is an AHK JSON message, not a native frame. The native engine answers that with `ack` `bad frame` and does not apply the payload. Since #54 the shell only meets one from an old AutoHotkey engine left running, and its only reply is the JSON `quit`.
 
 ## Frame
 
@@ -37,7 +37,7 @@ magic        version type   length 1     armed
 
 Decode:
 
-1. A first byte of `0x7B` is AHK JSON. The shell classifier stops here and speaks JSON for the rest of the connection. The native engine has no JSON mode: it answers with `ack` `bad frame` and does not apply the payload.
+1. A first byte of `0x7B` is AHK JSON. The shell classifier stops here, sends the JSON `quit`, and starts native once that engine is gone. The native engine has no JSON mode: it answers with `ack` `bad frame` and does not apply the payload.
 2. Fewer than 12 bytes is a bad frame.
 3. Magic other than `MUI1` is a bad frame.
 4. `version` other than 1 is `bad version`.
@@ -57,7 +57,7 @@ The shell reads the first pipe message before it writes.
 
 | First bytes | Rest of this connection |
 |---|---|
-| `{` | AHK JSON. The shell keeps today's messages. It does not send frames. |
+| `{` | An old AutoHotkey engine (before #54). The shell sends the JSON `quit` and nothing else. |
 | `MUI1` and version 1 | Native frames in both directions. |
 | Anything else, or a version other than 1 | The shell drops the client and shows an error on the page. It does not guess. |
 
@@ -281,18 +281,11 @@ What the radial menu overlay draws (#97). The shell draws exactly this and never
 | 14 | 8 | `stamp`, i64. QPC of the trigger down, 0 when closed |
 | 22 | | `id`, `name`, `prev`, `next` strings, then `slot_count` label strings: each slot macro's name, empty for an empty slot |
 
-The AHK engine sends the same view as JSON:
-
-```
-{"v":1,"type":"radial","open":true,"mode":"keys","slots":4,"lit":-1,"at":"center","size":340,"opacity":88,"seq":1,"stamp":123456789,"id":"rk","name":"Keys menu","prev":"q","next":"e","labels":["Strat A","Strat B","Held C",""]}
-{"v":1,"type":"radial","open":false,"why":"played","seq":3}
-```
-
 The overlay is a click-through, no-activate, topmost window on its own thread. It shows over borderless and windowed games. Exclusive fullscreen is not supported.
 
 ## profile
 
-Compatibility frame. On connect, after a native `hello`, the shell sends this frame with the file bytes, then `output`. That is today's `SendProfileEnvelope`, in this framing. A save writes the file and sends `command` `reload`. The save does not send `profile`.
+Compatibility frame. On connect, after a native `hello`, the shell sends this frame with the file bytes, then `output`. A save writes the file and sends `command` `reload`. The save does not send `profile`.
 
 The payload is the profile document itself, the same UTF-8 JSON the shell writes to disk. It is not wrapped in `{"type":"profile","profile":...}`.
 
@@ -370,7 +363,7 @@ Shell to engine, from the page messages that already exist:
 | `profile` save | The shell writes the file, then `command` `reload` |
 | `input` | The shell opens or closes the port as it does today, then `output` with the mode it actually applied |
 | Connect, after a native `hello` | `profile` with the file bytes, then `output` |
-| Connect, after an AHK `{` | Today's JSON profile envelope, then today's JSON `output` |
+| Connect, after an AHK `{` | The JSON `quit` only |
 
 `quit` on window close stays the shell's current close behaviour. This spec does not change it.
 

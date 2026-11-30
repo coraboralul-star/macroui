@@ -85,15 +85,6 @@ static class RadialOverlayTest
         var truncated = Vector("radial-open")[..^3];
         truncated[8] = (byte)(truncated.Length - 12);
         Expect(!EngineLink.TryTranslate(truncated, out _), "decode: a cut-short label is a bad frame");
-
-        var ahk = RadialView.FromJson("{\"v\":1,\"type\":\"radial\",\"open\":true,\"mode\":\"flick\",\"slots\":3,\"lit\":2,\"at\":\"cursor\",\"size\":900,\"opacity\":10,\"seq\":5,\"stamp\":123,\"id\":\"rf\",\"name\":\"Flick menu\",\"prev\":\"q\",\"next\":\"e\",\"labels\":[\"A\",\"\",\"C\"]}");
-        Expect(ahk is { Open: true, Mode: "flick", SlotCount: 3, Lit: 2, At: "cursor", Seq: 5, Stamp: 123, Id: "rf" },
-            "decode: the AHK radial message");
-        Expect(ahk is { Size: 600, Opacity: 40 }, "decode: AHK size and opacity are clamped");
-        Expect(RadialView.FromJson("{\"v\":1,\"type\":\"radial\",\"open\":false,\"why\":\"played\",\"seq\":6}") is { Open: false, Why: "played" },
-            "decode: the AHK close");
-        Expect(RadialView.FromJson("{\"type\":\"state\"}") == null && RadialView.FromJson("not json") == null,
-            "decode: anything else is not a radial view");
     }
 
     static RadialView Menu(string id, uint seq, int lit = -1) => new()

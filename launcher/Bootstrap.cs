@@ -27,8 +27,12 @@ sealed class Bootstrap
 
     public async Task<(bool Ok, string? Error)> Prepare()
     {
-        if (!InstallLayout.IsRoot(_repo) || (!HasAhkScript() && NativeEngine() == null))
+        if (!InstallLayout.IsRoot(_repo))
             return (false, "The H&le folder was not found.");
+        if (NativeEngine() == null)
+            return (false, _devRepo
+                ? "The macro engine is not built. Build engine-native, then run this again."
+                : "The macro engine is missing.");
 
         // This repo rebuilds when sources are newer. A shipped exe has no Node or SDK, so it skips that.
         if (_devRepo)
@@ -82,13 +86,11 @@ sealed class Bootstrap
             return (false, "The editor is missing.");
         }
 
-        var needAhk = NeedsAhk();
-        if (!RuntimeReady(needAhk))
+        if (!RuntimeReady())
         {
             _status("WINDOWS WILL ASK FOR APPROVAL");
             var script = Path.Combine(_repo, "setup", "EnsureRuntime.ps1");
-            if (await Shell("powershell.exe", _repo, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-                "-Engine", needAhk ? "ahk" : "native") != 0)
+            if (await Shell("powershell.exe", _repo, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script) != 0)
                 return (false, "Setup did not finish. Run this again when you are online.");
         }
         if (!File.Exists(ShellExe))
@@ -214,8 +216,6 @@ sealed class Bootstrap
         }
     }
 
-    bool HasAhkScript() => File.Exists(Path.Combine(_repo, "engine", "MacroEngine.ahk"));
-
     // The places the shell's NativeExe() looks, in its order.
     string? NativeEngine()
     {
@@ -229,40 +229,9 @@ sealed class Bootstrap
         return paths.FirstOrDefault(File.Exists);
     }
 
-    // AutoHotkey is needed when it is the saved engine. With no saved engine
-    // the shell starts native, the default, so it is not installed. Without a
-    // native exe the shell starts AutoHotkey instead.
-    bool NeedsAhk()
-    {
-        var saved = SavedEngine();
-        if (saved == "ahk")
-            return true;
-        if (saved == "native")
-            return false;
-        return NativeEngine() == null;
-    }
-
-    string? SavedEngine()
-    {
-        try
-        {
-            var path = Path.Combine(_repo, "profiles", "shell.json");
-            if (!File.Exists(path))
-                return null;
-            var engine = JsonNode.Parse(File.ReadAllText(path))?["engine"]?.ToString();
-            return engine is "ahk" or "native" ? engine : null;
-        }
-        catch
-        {
-            return null; /* a broken file is read again by the shell, which logs it */
-        }
-    }
-
-    static bool RuntimeReady(bool needAhk)
+    static bool RuntimeReady()
     {
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (needAhk && !File.Exists(Path.Combine(programs, "AutoHotkey", "v2", "AutoHotkey64.exe")))
-            return false;
         var desktop = Path.Combine(programs, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
         if (!Directory.Exists(desktop) || !Directory.EnumerateDirectories(desktop, "10.*").Any())
             return false;
