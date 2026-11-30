@@ -847,7 +847,16 @@ struct engine_log_ring {
     atomic_uint tail;
     atomic_uint dropped;
     HANDLE file;
+    /* Bytes in the open file. At ENGINE_LOG_ROLL the file becomes
+       engine.1.log, replacing the last one, and a new engine.log starts. */
+    long long size;
+    /* Size that triggers the next roll. 0 is ENGINE_LOG_ROLL. A failed move
+       pushes it one more ENGINE_LOG_ROLL out instead of retrying each line. */
+    long long roll_at;
+    wchar_t old_path[ENGINE_PROFILE_CAP];
 };
+
+#define ENGINE_LOG_ROLL (20LL * 1024 * 1024)
 
 static struct engine_log_ring g_log;
 
@@ -904,13 +913,31 @@ static void log_write(const char *bytes, int n)
                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
+        LARGE_INTEGER at;
+
         if (file == INVALID_HANDLE_VALUE)
             return;
         g_log.file = file;
+        g_log.size = GetFileSizeEx(file, &at) ? (long long)at.QuadPart : 0;
     }
     if (!WriteFile(g_log.file, bytes, (DWORD)n, &wrote, NULL)) {
         CloseHandle(g_log.file);
         g_log.file = NULL;
+        return;
+    }
+    g_log.size += (long long)wrote;
+    /* Roll after the write, so a line is never split across files. If the
+       move fails (a reader without FILE_SHARE_DELETE), keep appending and
+       try again at the next roll size. */
+    if (g_log.roll_at <= 0)
+        g_log.roll_at = ENGINE_LOG_ROLL;
+    if (g_log.size >= g_log.roll_at && g_log.old_path[0]) {
+        CloseHandle(g_log.file);
+        g_log.file = NULL;
+        if (MoveFileExW(g.log_path, g_log.old_path, MOVEFILE_REPLACE_EXISTING))
+            g_log.roll_at = ENGINE_LOG_ROLL;
+        else
+            g_log.roll_at = g_log.size + ENGINE_LOG_ROLL;
     }
 }
 
@@ -980,6 +1007,11 @@ static void set_engine_log(const char *profile)
         return;
     memcpy(g.log_path, wide, dir * sizeof(wchar_t));
     memcpy(g.log_path + dir, L"engine.log", 11 * sizeof(wchar_t));
+    g_log.old_path[0] = L'\0';
+    if (dir + 13 < ENGINE_PROFILE_CAP) {
+        memcpy(g_log.old_path, wide, dir * sizeof(wchar_t));
+        memcpy(g_log.old_path + dir, L"engine.1.log", 13 * sizeof(wchar_t));
+    }
 }
 
 static void log_released(const uint16_t *ids, int n, const char *reason)
@@ -1189,7 +1221,9 @@ static void log_state(int64_t now)
     if (g.log_beat != 0 && now >= g.log_beat && (now - g.log_beat) < beat)
         return;
     held[0] = '\0';
-    for (id = 1; id <= ENGINE_KEY_ID_MAX; id++) {
+    /* Held keys are listed only while a config is live. Outside a game they
+       are just what the player types in other apps. */
+    for (id = 1; g.live_id[0] && id <= ENGINE_KEY_ID_MAX; id++) {
         const char *name;
         int wrote;
 
@@ -1697,9 +1731,14 @@ static void playback_tick(int64_t now)
     snprintf(g.live_name, sizeof g.live_name, "%s", live.name);
     snprintf(g.live_focus, sizeof g.live_focus, "%s", live.focus_exe);
     if (strcmp(g.live_front, focus.name) != 0 || strcmp(g.logged_config, live.live_id) != 0) {
+        /* A window change with no config before or after is not logged:
+           it would only list the apps the player uses. */
+        int wanted = strcmp(g.logged_config, live.live_id) != 0 || live.live_id[0];
+
         snprintf(g.live_front, sizeof g.live_front, "%s", focus.name);
         snprintf(g.logged_config, sizeof g.logged_config, "%s", live.live_id);
-        log_config();
+        if (wanted)
+            log_config();
     }
     g.play->dpi = focus.dpi ? focus.dpi : 96;
     memset(&pointer, 0, sizeof pointer);
