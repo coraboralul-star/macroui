@@ -29,9 +29,8 @@ export function SettingsPage({
   connected,
   closeMode,
   onCloseMode,
-  engineChoice,
-  onEngine,
   engineWire,
+  engineFailing,
   configName,
   countsPer360,
   onCountsPer360,
@@ -45,9 +44,8 @@ export function SettingsPage({
   connected: boolean;
   closeMode: CloseMode;
   onCloseMode: (mode: CloseMode) => void;
-  engineChoice: EngineKind;
-  onEngine: (kind: EngineKind) => void;
   engineWire: EngineKind | "";
+  engineFailing: boolean;
   configName: string;
   countsPer360: number | undefined;
   onCountsPer360: (counts: number) => void;
@@ -107,34 +105,12 @@ export function SettingsPage({
                 <div className="settings-row is-static">
                   <span>
                     <span className="settings-row-name">Engine</span>
-                    <span className="settings-row-note">Native is the default. AutoHotkey is still here if you need it. Only one runs at a time.</span>
+                    <span className="settings-row-note">The macro engine starts with H&amp;le and restarts on its own if it stops.</span>
                   </span>
-                </div>
-                <div className="settings-choices is-pair" role="radiogroup" aria-label="Engine">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={engineChoice === "ahk"}
-                    className={`settings-choice${engineChoice === "ahk" ? " is-on" : ""}`}
-                    onClick={() => onEngine("ahk")}
-                  >
-                    <span className="settings-row-name">AutoHotkey</span>
-                    <span className="settings-row-note">The old engine. Needs AutoHotkey installed.</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={engineChoice === "native"}
-                    className={`settings-choice${engineChoice === "native" ? " is-on" : ""}`}
-                    onClick={() => onEngine("native")}
-                  >
-                    <span className="settings-row-name">Native</span>
-                    <span className="settings-row-note">Switching releases keys, then starts this engine.</span>
-                  </button>
                 </div>
                 <p className={`settings-status${engineWire ? " is-on" : ""}`}>
                   <i aria-hidden="true" />
-                  {engineWire === "native" ? "Running on Native" : engineWire === "ahk" ? "Running on AutoHotkey" : "Not running"}
+                  {engineWire ? "Running" : engineFailing ? "Not running - H&le keeps trying to start it" : "Starting"}
                 </p>
               </div>
               <div className="settings-block">

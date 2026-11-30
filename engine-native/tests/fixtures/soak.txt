@@ -1,4 +1,4 @@
-# Trigger soak. engine-soak-test and the AHK --self-test play every scenario
+# Trigger soak. engine-soak-test plays every scenario
 # on software and on a board, on the profile in soak-profile.json (a trimmed
 # copy of real configs), one tick per millisecond.
 #

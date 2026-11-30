@@ -13,9 +13,6 @@ $required = @(
     (Join-Path $shellOut "MacroShell.exe"),
     (Join-Path $shellOut "runtimes\win-x64\native\WebView2Loader.dll"),
     (Join-Path $Repo "ui\dist\index.html"),
-    (Join-Path $Repo "engine\MacroEngine.ahk"),
-    (Join-Path $Repo "engine\JSON.ahk"),
-    (Join-Path $Repo "engine\TracePlay.ahk"),
     (Join-Path $Repo "setup\EnsureRuntime.ps1"),
     (Join-Path $Repo "shell\vendetta.png")
 )
@@ -63,11 +60,6 @@ Get-ChildItem -LiteralPath $shellOut -Recurse -File | ForEach-Object {
 }
 Copy-Item -LiteralPath $nativeExe -Destination (Join-Path $shellDest "macroui-engine.exe")
 
-New-Item -ItemType Directory -Path (Join-Path $Stage "engine") -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $Repo "engine\MacroEngine.ahk") -Destination (Join-Path $Stage "engine\MacroEngine.ahk")
-Copy-Item -LiteralPath (Join-Path $Repo "engine\JSON.ahk") -Destination (Join-Path $Stage "engine\JSON.ahk")
-Copy-Item -LiteralPath (Join-Path $Repo "engine\TracePlay.ahk") -Destination (Join-Path $Stage "engine\TracePlay.ahk")
-
 New-Item -ItemType Directory -Path (Join-Path $Stage "setup") -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $Repo "setup\EnsureRuntime.ps1") -Destination (Join-Path $Stage "setup\EnsureRuntime.ps1")
 Copy-Item -LiteralPath (Join-Path $Repo "shell\vendetta.png") -Destination (Join-Path $Stage "shell\vendetta.png")
@@ -110,9 +102,6 @@ try {
         "shell/bin/Debug/net10.0-windows/runtimes/win-x64/native/WebView2Loader.dll",
         "shell/bin/Debug/net10.0-windows/macroui-engine.exe",
         "ui/dist/index.html",
-        "engine/MacroEngine.ahk",
-        "engine/JSON.ahk",
-        "engine/TracePlay.ahk",
         "setup/EnsureRuntime.ps1"
     )
     foreach ($name in $need) {

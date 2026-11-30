@@ -1,5 +1,7 @@
 # Parity
 
+> **History (#54):** AutoHotkey was removed on 2026-12-01. The native engine is the only engine. This file describes the AHK engine or the port from it, and is kept as the record of why native behaves as it does. `engine/` no longer exists.
+
 #46 and #49. Differences from `engine/MacroEngine.ahk` that this tree already accepts, and the checks that are not ported yet.
 
 The fake clock is the caller. `engine_runner_advance` takes `now` in the same unit as the QPC frequency stored on the runner. `engine-runner-test` uses frequency 1000, so the self-test's millisecond numbers land on the same integers. A frequency of 10000000 is checked once, and the wait becomes `scaled_ms * freq / 1000` with the truncation in `docs/engine/architecture.md`. The runner does not read the clock.

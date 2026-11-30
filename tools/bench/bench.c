@@ -74,7 +74,6 @@ static int g_triggers = 10000;
 static int g_smoke;
 static char g_only[32];
 static char g_repo[MAX_PATH];
-static char g_ahk[MAX_PATH];
 static char g_engine_exe[MAX_PATH];
 static char g_profile_path[MAX_PATH];
 
@@ -573,10 +572,8 @@ static int start_engine(void) {
     wchar_t cwd[MAX_PATH];
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    wchar_t ahk[MAX_PATH];
     wchar_t script[MAX_PATH];
     wchar_t exe[MAX_PATH];
-    char script_a[MAX_PATH];
 
     if (mutex_held()) {
         say("engine mutex is already held");
@@ -588,18 +585,10 @@ static int start_engine(void) {
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     wide_path(g_repo, cwd, MAX_PATH);
-    if (g_engine_exe[0]) {
-        /* The shell passes --profile, and reload reads it. AHK reads the
-           same file without being told. */
-        wide_path(g_engine_exe, exe, MAX_PATH);
-        wide_path(g_profile_path, script, MAX_PATH);
-        _snwprintf(cmd, 2048, L"\"%s\" --profile \"%s\"", exe, script);
-    } else {
-        snprintf(script_a, sizeof script_a, "%s\\engine\\MacroEngine.ahk", g_repo);
-        wide_path(g_ahk, ahk, MAX_PATH);
-        wide_path(script_a, script, MAX_PATH);
-        _snwprintf(cmd, 2048, L"\"%s\" \"%s\"", ahk, script);
-    }
+    /* The shell passes --profile, and reload reads it. */
+    wide_path(g_engine_exe, exe, MAX_PATH);
+    wide_path(g_profile_path, script, MAX_PATH);
+    _snwprintf(cmd, 2048, L"\"%s\" --profile \"%s\"", exe, script);
     if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, cwd, &si, &pi)) {
         say("CreateProcess failed %lu", GetLastError());
         return 0;
@@ -2141,8 +2130,6 @@ int main(int argc, char **argv) {
             g_triggers = atoi(argv[++i]);
         } else if (arg_eq(argv[i], "--repo") && i + 1 < argc) {
             strncpy(g_repo, argv[++i], MAX_PATH - 1);
-        } else if (arg_eq(argv[i], "--ahk") && i + 1 < argc) {
-            strncpy(g_ahk, argv[++i], MAX_PATH - 1);
         } else if (arg_eq(argv[i], "--engine-exe") && i + 1 < argc) {
             strncpy(g_engine_exe, argv[++i], MAX_PATH - 1);
         } else if (arg_eq(argv[i], "--out") && i + 1 < argc) {
@@ -2150,11 +2137,11 @@ int main(int argc, char **argv) {
         }
     }
     if (!g_repo[0] || !g_csv) {
-        fprintf(stderr, "usage: bench --repo PATH --out CSV [--ahk PATH] [--engine-exe PATH] [--run N] [--smoke]\n");
+        fprintf(stderr, "usage: bench --repo PATH --out CSV --engine-exe PATH [--run N] [--smoke]\n");
         return 2;
     }
-    if (!g_engine_exe[0] && !g_ahk[0]) {
-        say("--ahk or --engine-exe is required");
+    if (!g_engine_exe[0]) {
+        say("--engine-exe is required");
         return 2;
     }
     snprintf(g_profile_path, sizeof g_profile_path, "%s\\profiles\\default.json", g_repo);

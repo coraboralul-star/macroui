@@ -6,18 +6,19 @@ export type LiveOutput = { mode: InputMode; requested: InputMode };
 export type BoardPort = { port: string; chip: string; name: string };
 export type WindowRow = { exe: string; title: string };
 
-export type EngineKind = "ahk" | "native";
+/* Native is the only engine (#54). */
+export type EngineKind = "native";
 
 export function parseEngineKind(value: unknown): EngineKind | "" {
-  return value === "native" ? "native" : value === "ahk" ? "ahk" : "";
+  return value === "native" ? "native" : "";
 }
 
-export function parseLink(message: HostMessage): { shell: boolean; pipe: boolean; engine: EngineKind | ""; choice: EngineKind } | null {
+/* failing: the engine failed to start twice in a row and the shell is still retrying. */
+export function parseLink(message: HostMessage): { shell: boolean; pipe: boolean; engine: EngineKind | ""; failing: boolean } | null {
   if (message.type !== "link") return null;
   const pipe = Boolean(message.pipe);
   const engine = pipe ? parseEngineKind(message.engine) : "";
-  const choice = parseEngineKind(message.choice) || "native";
-  return { shell: Boolean(message.shell), pipe, engine, choice };
+  return { shell: Boolean(message.shell), pipe, engine, failing: Boolean(message.failing) };
 }
 
 export function parseEngineState(message: HostMessage): EngineState | null {

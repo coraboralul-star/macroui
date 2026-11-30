@@ -20,7 +20,7 @@ export function useHostStatus() {
   const [shell, setShell] = useState(false);
   const [pipe, setPipe] = useState(false);
   const [engineWire, setEngineWire] = useState<EngineKind | "">("");
-  const [engineChoice, setEngineChoice] = useState<EngineKind>("native");
+  const [engineFailing, setEngineFailing] = useState(false);
   const [engine, setEngine] = useState<EngineState>({ armed: false, running: [], held: [], activeId: "" });
   const [fault, setFault] = useState<string | null>(null);
   const [ports, setPorts] = useState<BoardPort[]>([]);
@@ -35,7 +35,7 @@ export function useHostStatus() {
         setShell(link.shell);
         setPipe(link.pipe);
         setEngineWire(link.engine);
-        setEngineChoice(link.choice);
+        setEngineFailing(link.failing);
       }
       const state = parseEngineState(message);
       if (state) {
@@ -63,5 +63,5 @@ export function useHostStatus() {
   const runningIds = useMemo(() => new Set(engine.running.map((item) => item.id)), [engine.running]);
   const status = statusLabel(pipe, shell, engine.armed);
 
-  return { shell, pipe, engine, engineWire, engineChoice, windows, ports, output, fault, setFault, maximized, runningIds, status };
+  return { shell, pipe, engine, engineWire, engineFailing, windows, ports, output, fault, setFault, maximized, runningIds, status };
 }

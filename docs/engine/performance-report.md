@@ -1,5 +1,7 @@
 # Performance report: AHK vs native
 
+> **History (#54):** AutoHotkey was removed on 2026-12-01. The native engine is the only engine. This file describes the AHK engine or the port from it, and is kept as the record of why native behaves as it does. `engine/` no longer exists.
+
 #53. Both engines on the same PC, the same harness, and the same day, 3 runs each. AHK ran first, then native, 170 minutes in all. Native is better on jitter, trigger latency, CPU under load, and profile updates. It is level on idle CPU and on the board line. It is worse in two places: armed-idle wakeups, and one 70.9 ms stall in one run. Both are explained below, and each has a follow-up issue filed before #54.
 
 ## Machine and build

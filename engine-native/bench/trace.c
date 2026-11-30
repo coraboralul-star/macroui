@@ -5,8 +5,9 @@
 /* Trace corpus for the rest of #49.
    One profile and one input script, played on the fake clock.
    Output is key, move, wheel, and goto lines. This file does not call SendInput.
-   engine/TracePlay.ahk plays the same script. bench/expected is this player's output.
-   A Windows run diffs the AHK output against that file. */
+   bench/expected is this player's output. engine/TracePlay.ahk played the
+   same script until AutoHotkey was removed in #54.
+   --check diffs another trace folder against that file. */
 
 #include "runner.h"
 
@@ -1565,7 +1566,7 @@ static int check_one(const char *bench, const char *name, void *ctx)
         return 0;
     }
     if (read_file(got_path, got, FILE_CAP) < 0) {
-        fprintf(stderr, "%s missing ahk trace\n", name);
+        fprintf(stderr, "%s missing trace\n", name);
         return 0;
     }
     if (!same_text(got, g_file)) {
@@ -1584,7 +1585,7 @@ int main(int argc, char **argv)
     int i;
 
     if (argc < 2) {
-        fprintf(stderr, "engine-trace <bench-dir> [--write] [--check <ahk-dir>]\n");
+        fprintf(stderr, "engine-trace <bench-dir> [--write] [--check <trace-dir>]\n");
         return 1;
     }
     bench = argv[1];

@@ -1,4 +1,4 @@
-/* Profile JSON. Objects, arrays, and strings match engine/JSON.ahk.
+/* Profile JSON. Objects, arrays, and strings match the AHK engine's JSON.ahk (removed in #54).
    null is an empty string. A leading UTF-8 BOM is skipped.
    Duplicate object keys keep the last value. Trailing text is ignored.
    This file does not know about macros. */

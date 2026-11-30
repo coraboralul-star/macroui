@@ -65,9 +65,9 @@ static class ReportBoardTest
         return lines;
     }
 
-    /* Every key id engine_key_id can compile (map_name in runner.c), with the
-       name AHK sends to the board for it. The native board line must use the
-       same HID usage as AHK's HidMap lookup of that name. */
+    /* Every key id engine_key_id can compile (map_name in runner.c), with its
+       key name. The native board line must use the same HID usage as the
+       HidMap lookup of that name. */
     static readonly (ushort Id, string Name)[] NativeKeys =
     {
         (0x08, "backspace"), (0x09, "tab"), (0x0D, "enter"), (0x14, "CapsLock"), (0x1B, "escape"),
@@ -91,17 +91,17 @@ static class ReportBoardTest
             keys.Add(((ushort)(0x70 + n - 1), "f" + n));
         foreach (var (id, name) in keys)
         {
-            Expect(HidMap.KeyUsage(name, out var usage), "AHK has a board usage for " + name);
+            Expect(HidMap.KeyUsage(name, out var usage), "HidMap has a board usage for " + name);
             var down = Image();
             Down(down, id);
             var lines = Lines(down, false, 0, out _);
             Expect(lines.Count == 1 && lines[0] == "K " + usage + " 1",
-                   "native board down for " + name + " matches AHK");
+                   "native board down for " + name + " matches HidMap");
             var up = Image();
             Up(up, id);
             lines = Lines(up, false, 0, out _);
             Expect(lines.Count == 1 && lines[0] == "K " + usage + " 0",
-                   "native board up for " + name + " matches AHK");
+                   "native board up for " + name + " matches HidMap");
         }
     }
 

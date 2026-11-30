@@ -3,7 +3,7 @@
 #endif
 
 /* Trigger soak on a real profile. fixtures/soak.txt is the script, read by
-   this test and by the AHK --self-test. Each tick runs in playback_tick's
+   this test (and by the AHK --self-test until #54). Each tick runs in playback_tick's
    order: pick the config, reap and reseed on a switch, seed, drain the
    fingers, poll, tick, then the owed presses.
 

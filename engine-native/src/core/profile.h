@@ -1,6 +1,6 @@
 /* Profile load. The IPC thread compiles an immutable image.
    Playback adopts a newer image and does not allocate.
-   Field, AsNum, and AsBool match engine/MacroEngine.ahk.
+   Field, AsNum, and AsBool match what the AHK engine did before #54.
    priority and variables are kept and not read.
    swapClicks is read. 1, true, "true", and "1" set it.
    See docs/engine/plan.md. */

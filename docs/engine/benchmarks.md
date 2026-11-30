@@ -1,5 +1,7 @@
 # AHK baseline
 
+> **History (#54):** AutoHotkey was removed on 2026-12-01. The native engine is the only engine. This file describes the AHK engine or the port from it, and is kept as the record of why native behaves as it does. `engine/` no longer exists.
+
 Measured on this PC for #39. `windows-latest` can build and can run `--self-test`. It is not this report. Nothing here chooses C or C++.
 
 ## Machine

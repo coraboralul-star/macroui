@@ -1,10 +1,7 @@
-using System.Text.Json;
-
 namespace MacroShell;
 
 /* What the overlay draws, as the engine sent it. The shell never reads the
-   profile for this: a native radial frame (type 9) or the AHK {"type":"radial"}
-   message is the whole truth. Lit is 0-based, -1 for none. Stamp is the QPC
+   profile for this: the native radial frame (type 9) is the whole truth. Lit is 0-based, -1 for none. Stamp is the QPC
    of the trigger down, 0 when unknown. Why is the close reason. */
 sealed record RadialView
 {
@@ -52,48 +49,4 @@ sealed record RadialView
         SlotCount = Math.Clamp(SlotCount, 0, 8),
         Lit = Lit >= 0 && Lit < Math.Clamp(SlotCount, 0, 8) ? Lit : -1
     };
-
-    /* The AHK message. Null when it is not a radial message. */
-    public static RadialView? FromJson(string text)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(text);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || Str(root, "type") != "radial")
-                return null;
-            var labels = new List<string>();
-            if (root.TryGetProperty("labels", out var list) && list.ValueKind == JsonValueKind.Array)
-                foreach (var item in list.EnumerateArray())
-                    labels.Add(item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : "");
-            return new RadialView
-            {
-                Open = root.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.True,
-                Mode = Str(root, "mode") == "flick" ? "flick" : "keys",
-                SlotCount = Int(root, "slots", labels.Count),
-                Lit = Int(root, "lit", -1),
-                At = Str(root, "at") == "cursor" ? "cursor" : "center",
-                Why = Str(root, "why"),
-                Size = Int(root, "size", 340),
-                Opacity = Int(root, "opacity", 88),
-                Seq = (uint)Math.Max(0, Int(root, "seq", 0)),
-                Stamp = root.TryGetProperty("stamp", out var stamp) && stamp.TryGetInt64(out var s) ? s : 0,
-                Id = Str(root, "id"),
-                Name = Str(root, "name"),
-                Prev = Str(root, "prev"),
-                Next = Str(root, "next"),
-                Labels = labels.ToArray()
-            }.Clamped();
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    static string Str(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-
-    static int Int(JsonElement root, string name, int fallback) =>
-        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : fallback;
 }

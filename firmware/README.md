@@ -5,8 +5,8 @@ board into a real USB keyboard and mouse.
 
 ## Why this exists
 
-The engine normally types with AutoHotkey `Send` and moves the mouse with
-`MouseMove`. Windows marks those events as injected, and some games ignore
+The engine normally types and moves the mouse with `SendInput`. Windows
+marks those events as injected, and some games ignore
 injected input. A macro runs correctly and the game never sees it.
 
 This board is a genuine USB keyboard and mouse on a separate cable. A game

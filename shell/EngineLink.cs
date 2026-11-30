@@ -3,8 +3,9 @@ using System.Text;
 
 namespace MacroShell;
 
-/* The pipe peer. AHK messages start with '{'. A native frame is MUI1 version 1.
-   See docs/engine/ipc-protocol.md. */
+/* The pipe peer. A native frame is MUI1 version 1. A message that starts
+   with '{' is an old AutoHotkey engine from before #54, which the shell only
+   asks to quit. See docs/engine/ipc-protocol.md. */
 enum EnginePeer
 {
     Ahk,
@@ -92,7 +93,7 @@ static class EngineLink
         return Frame(7, new[] { code });
     }
 
-    /* The profile document itself, not the AHK {"type":"profile"} envelope. */
+    /* The profile document itself. */
     public static byte[] Profile(ReadOnlySpan<byte> json)
     {
         if (json.Length > MaxFrame - 16)

@@ -1,5 +1,7 @@
 # Engine rewrite plan
 
+> **History (#54):** AutoHotkey was removed on 2026-12-01. The native engine is the only engine. This file describes the AHK engine or the port from it, and is kept as the record of why native behaves as it does. `engine/` no longer exists.
+
 This is the working plan for the native engine. GitHub issues #37-#54 and #70 are the task list. This file is the corrected order and the behaviour rules. When an issue body disagrees with this file, follow this file and update the issue to match.
 
 `engine-native/` is the empty C17 program from #41. It prints `macroui-engine 0` and exits. It is not the resident engine. Phase 0 started at #38.

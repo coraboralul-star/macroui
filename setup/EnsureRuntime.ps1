@@ -1,15 +1,8 @@
-# -Engine native skips AutoHotkey. The launcher passes the engine the shell
-# will start. Native is the default, like the shell.
-param(
-    [ValidateSet("ahk", "native")][string]$Engine = "native"
-)
+# Installs what H&le needs: the .NET 10 desktop runtime and WebView2.
+# AutoHotkey is not needed since #54.
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-
-function Test-Ahk {
-    Test-Path -LiteralPath (Join-Path $env:ProgramFiles "AutoHotkey\v2\AutoHotkey64.exe")
-}
 
 function Test-DotNet {
     $root = Join-Path $env:ProgramFiles "dotnet\shared\Microsoft.WindowsDesktop.App"
@@ -32,14 +25,14 @@ function Test-WebView {
 }
 
 function Test-Ready {
-    (($Engine -ne "ahk") -or (Test-Ahk)) -and (Test-DotNet) -and (Test-WebView)
+    (Test-DotNet) -and (Test-WebView)
 }
 
 if (Test-Ready) { exit 0 }
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    $args = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Engine $Engine"
+    $args = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
     try {
         $proc = Start-Process -FilePath "powershell.exe" -ArgumentList $args -Verb RunAs -Wait -PassThru -WindowStyle Hidden
     } catch {
@@ -76,15 +69,6 @@ if (-not (Test-WebView)) {
     Write-Host "Installing the window runtime..."
     $exe = Get-Installer "MicrosoftEdgeWebview2Setup.exe" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
     Invoke-Installer $exe "/silent /install"
-}
-
-if ($Engine -eq "ahk" -and -not (Test-Ahk)) {
-    Write-Host "Installing AutoHotkey..."
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/AutoHotkey/AutoHotkey/releases/latest" -Headers @{ "User-Agent" = "MacroUI" }
-    $asset = $rel.assets | Where-Object { $_.name -like "AutoHotkey_*_setup.exe" } | Select-Object -First 1
-    if (-not $asset) { throw "AutoHotkey installer was not found." }
-    $exe = Get-Installer $asset.name $asset.browser_download_url
-    Invoke-Installer $exe "/silent /Elevate"
 }
 
 if (Test-Ready) { exit 0 }
