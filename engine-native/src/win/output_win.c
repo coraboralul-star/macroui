@@ -56,9 +56,18 @@ static void fill_one(const struct engine_send_op *op, INPUT *input)
 {
     memset(input, 0, sizeof *input);
     if (op->kind == ENGINE_SEND_KEY) {
+        /* The scan code goes with the vk, like AHK's SendInput. With 0 a
+           game that reads Raw Input sees MakeCode 0: the press can be
+           missed, or not match the key the player holds. The layout's
+           extended prefix sets the extended flag too. */
+        UINT sc = MapVirtualKeyW(op->vk, MAPVK_VK_TO_VSC_EX);
+
         input->type = INPUT_KEYBOARD;
         input->ki.wVk = op->vk;
+        input->ki.wScan = (WORD)(sc & 0xFFu);
         input->ki.dwFlags = op->flags;
+        if ((sc & 0xFF00u) == 0xE000u)
+            input->ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
         input->ki.dwExtraInfo = (ULONG_PTR)ENGINE_EXTRA_ECHO;
         return;
     }

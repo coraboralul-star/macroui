@@ -31,12 +31,25 @@ static void check_fill(void)
     expect(filled == 3, "three inputs");
     expect(inputs[0].type == INPUT_KEYBOARD && inputs[0].ki.wVk == 0x20, "space");
     expect(inputs[0].ki.dwExtraInfo == (ULONG_PTR)ENGINE_EXTRA_ECHO, "key echo");
+    expect(inputs[0].ki.wScan == 0x39, "space carries its scan code, like AHK");
     expect(inputs[1].type == INPUT_MOUSE && inputs[1].mi.dwFlags == MOUSEEVENTF_WHEEL, "wheel");
     expect(inputs[1].mi.mouseData == (DWORD)(int)-120, "wheel data");
     expect(inputs[1].mi.dwExtraInfo == (ULONG_PTR)ENGINE_EXTRA_ECHO, "wheel echo");
     expect(inputs[2].mi.dwFlags == MOUSEEVENTF_MOVE && inputs[2].mi.dx == 4 && inputs[2].mi.dy == -3,
            "relative move");
     expect(inputs[2].mi.dwExtraInfo == (ULONG_PTR)ENGINE_EXTRA_ECHO, "move echo");
+
+    engine_report_clear(&report);
+    engine_report_push_down(&report, 0x27);
+    engine_report_push_up(&report, 0x27);
+    engine_report_send(&report, 0, ops, ENGINE_SEND_CAP, &count);
+    filled = engine_win_fill(ops, count, inputs, ENGINE_SEND_CAP);
+    expect(filled == 2 && inputs[0].ki.wVk == 0x27 && inputs[0].ki.wScan == 0x4D &&
+               (inputs[0].ki.dwFlags & KEYEVENTF_EXTENDEDKEY),
+           "right arrow carries scan 0x4D and the extended flag");
+    expect(inputs[1].ki.wScan == 0x4D && (inputs[1].ki.dwFlags & KEYEVENTF_KEYUP) &&
+               (inputs[1].ki.dwFlags & KEYEVENTF_EXTENDEDKEY),
+           "its up carries the same scan code");
 
     engine_report_clear(&report);
     engine_report_push_down(&report, ENGINE_KEY_LBUTTON);
