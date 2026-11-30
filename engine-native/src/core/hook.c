@@ -770,8 +770,25 @@ void engine_hook_watch(const struct engine_hook_watch_in *in,
     else if (!in->need_mouse && in->mouse_installed)
         push_op(out, ENGINE_HOOK_RAISE_MOUSE);
 
-    /* AHK NeedsKeyRaise. Mouse clicks keep the thread alive, so a recent
-       click while the mouse hook is needed counts as a live keyboard hook. */
+    /* Raw Input saw a real key the hook never got: the hook is dead. Raise
+       now instead of after 8 s of quiet, at most once per retry. */
+    if (in->verdict == ENGINE_SILENCE_DROPPED) {
+        int64_t retry = in->retry > 0 ? in->retry : in->silence;
+
+        if (retry > 0 && (in->silence_at == 0 || in->now - in->silence_at >= retry)) {
+            push_op(out, ENGINE_HOOK_RAISE_KEY);
+            out->silent = 1;
+        }
+        return;
+    }
+    /* Raw Input saw no key either, so the player is just not typing. A
+       reinstall here only opens a window where a key-up can be lost. */
+    if (in->verdict == ENGINE_SILENCE_IDLE)
+        return;
+
+    /* Raw Input is off: AHK NeedsKeyRaise. Mouse clicks keep the thread
+       alive, so a recent click while the mouse hook is needed counts as a
+       live keyboard hook. */
     if (in->silence > 0 && in->key_stamp > 0 && in->now - in->key_stamp >= in->silence &&
         (in->silence_at == 0 || in->now - in->silence_at >= in->silence) &&
         !(in->need_mouse && in->mouse_stamp > 0 && in->now - in->mouse_stamp < in->silence)) {

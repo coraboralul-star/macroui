@@ -589,6 +589,52 @@ static void check_win_key(void)
 
 /* The silent keyboard hook line. Raw Input sees keys that a hook Windows
    removed misses, so a raw key well after the hook's last one is a drop. */
+static void check_watch_verdict(void)
+{
+    struct engine_hook_watch_in in;
+    struct engine_hook_watch_out out;
+
+    memset(&in, 0, sizeof in);
+    in.key_installed = 1;
+    in.armed = 1;
+    in.silence = 8000;
+    in.retry = 1000;
+    in.key_stamp = 1;
+    in.now = 60000;
+    in.verdict = ENGINE_SILENCE_IDLE;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 0 && out.silent == 0,
+           "a quiet hook stays when Raw Input saw no key either");
+
+    in.verdict = ENGINE_SILENCE_UNKNOWN;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 1 && out.silent == 1,
+           "with Raw Input off, 8 s of quiet still reinstalls, like AHK");
+
+    in.verdict = ENGINE_SILENCE_DROPPED;
+    in.key_stamp = 59500;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 1 && out.op[0] == ENGINE_HOOK_RAISE_KEY && out.silent == 1,
+           "a key the hook missed raises at once, without 8 s of quiet");
+    in.silence_at = 59500;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 0, "a dropped hook is raised at most once a second");
+    in.now = 60500;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 1 && out.silent == 1, "a hook still dropped a second later is raised again");
+
+    in.need_mouse = 1;
+    in.mouse_installed = 1;
+    in.mouse_stamp = 60400;
+    in.silence_at = 0;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 1 && out.silent == 1, "a recent click does not hide a dropped keyboard hook");
+
+    in.armed = 0;
+    engine_hook_watch(&in, &out);
+    expect(out.count == 0, "disarmed and idle never raises on a drop");
+}
+
 static void check_silence_verdict(void)
 {
     struct engine_raw_mouse raw;
@@ -618,6 +664,7 @@ static void check_silence_verdict(void)
 int main(void)
 {
     check_silence_verdict();
+    check_watch_verdict();
     check_names();
     check_resolve();
     check_trigger_rules();
